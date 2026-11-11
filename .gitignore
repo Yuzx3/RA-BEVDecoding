@@ -1,0 +1,45 @@
+# Python and compiled extensions
+__pycache__/
+*.py[cod]
+*.so
+*.o
+*.obj
+*.pyd
+*.dll
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+
+# Experiment outputs, data, checkpoints and exports
+/runs/
+/outputs/
+/data/
+/datasets/
+/work_dirs/
+/integration_backup_*/
+*.pth
+*.pt
+*.ckpt
+*.pkl
+*.pickle
+*.bin
+*.pcd
+*.npy
+*.npz
+*.onnx
+*.engine
+*.log
+events.out.tfevents.*
+
+# Credentials and editor-local files
+.env
+.env.*
+*.pem
+*.key
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

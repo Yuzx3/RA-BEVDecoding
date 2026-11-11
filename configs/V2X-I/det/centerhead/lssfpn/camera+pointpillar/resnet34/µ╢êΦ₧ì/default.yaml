@@ -1,0 +1,19 @@
+# A0: original dense BEVFusion decoder and CenterHead.
+ablation_name: dense_baseline
+
+model:
+  adaptive_bev:
+    enabled: false
+    replace_decoder: false
+  roadside_uncertainty:
+    enabled: false
+  heads:
+    object:
+      quality_cfg:
+        enabled: false
+      # Keep the same low candidate threshold so post-processing is controlled.
+      bbox_coder:
+        score_threshold: 0.05
+      test_cfg:
+        score_threshold: 0.05
+

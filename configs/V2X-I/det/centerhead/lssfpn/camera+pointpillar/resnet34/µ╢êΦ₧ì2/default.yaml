@@ -1,0 +1,52 @@
+# Progressive A2:
+# uncertainty-guided adaptive BEV
+# + explicit GT tile-utility/center supervision
+# + K/temperature curriculum.
+#
+# Halo context, rotated-box support coverage and localization-quality
+# calibration remain disabled and are introduced in later rows.
+ablation_name: progressive_gt_supervision
+
+model:
+  adaptive_bev:
+    enabled: true
+    replace_decoder: true
+
+    # Final deployment budget.
+    topk: 48
+    temperature: 0.5
+
+    # The current DAIR-V2X-I setup has 421 training iterations per epoch.
+    # [start_forward_step, K, temperature]
+    topk_schedule:
+      - [0, 128, 2.0]
+      - [2105, 96, 1.5]
+      - [6315, 64, 1.0]
+      - [12630, 48, 0.5]
+
+    # Stage contribution: direct selector supervision.
+    auto_utility_target: true
+    utility_loss_weight: 1.0
+    utility_focal_gamma: 2.0
+    utility_positive_weight: 2.0
+    coverage_loss_weight: 0.5
+    target_base_sigma: 0.75
+    target_distance_weight: 0.20
+    target_uncertainty_weight: 0.15
+
+    # Later contributions remain disabled.
+    halo_size: 0
+    box_coverage_loss_weight: 0.0
+
+  roadside_uncertainty:
+    enabled: true
+
+  heads:
+    object:
+      quality_cfg:
+        enabled: false
+      bbox_coder:
+        score_threshold: 0.05
+      test_cfg:
+        score_threshold: 0.05
+

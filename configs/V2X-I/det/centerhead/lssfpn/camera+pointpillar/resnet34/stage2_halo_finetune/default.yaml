@@ -1,0 +1,38 @@
+# GeoBudget-BEV Halo Stage-2 quick validation.
+# Replace this path with the verified Stage-1 best checkpoint before running.
+load_from: /root/data1/bevfusion/runs/diyiciyouhua/epoch_50.pth
+resume_from: null
+
+max_epochs: 30
+
+model:
+  adaptive_bev:
+    # Fixed deployment budget for incremental validation.  The trained
+    # Stage-1 selector no longer needs the wide-budget curriculum.
+    topk: 96
+    temperature: 0.5
+    topk_schedule: []
+
+    # Halo Context Refinement (HCR): an 8x8 core is decoded with two BEV
+    # pixels of context on every side (12x12 input, 8x8 scatter output).
+    halo_size: 2
+    halo_padding_mode: replicate
+
+    # Rotated Box Support Coverage (RBSC): supervise four corners and four
+    # edge midpoints in addition to the existing center/utility targets.
+    box_coverage_loss_weight: 0.2
+    box_use_edge_midpoints: true
+    box_corner_weight: 1.0
+    box_edge_weight: 0.5
+    box_boundary_dilation: 0
+
+optimizer:
+  lr: 2.0e-5
+
+lr_config:
+  policy: cyclic
+  target_ratio: [1.0, 0.1]
+  cyclic_times: 1
+  step_ratio_up: 0.1
+
+momentum_config: null

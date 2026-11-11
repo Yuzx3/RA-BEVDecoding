@@ -1,0 +1,43 @@
+# Progressive A1: uncertainty-guided fixed-budget BEV.
+#
+# This is the second row for an additive ablation table:
+# Dense baseline -> + roadside uncertainty-guided adaptive allocation.
+#
+# The adaptive decoder must remain enabled because the four uncertainty
+# channels are consumed by its tile-utility head. All later contributions
+# (explicit GT selector supervision, K curriculum, halo/box support and
+# localization-quality calibration) are disabled.
+ablation_name: progressive_uncertainty_only
+
+model:
+  adaptive_bev:
+    enabled: true
+    replace_decoder: true
+    topk: 48
+    temperature: 0.5
+    topk_schedule: []
+
+    # Disable Stage-2 explicit selector supervision.
+    auto_utility_target: false
+    utility_loss_weight: 0.0
+    coverage_loss_weight: 0.0
+    target_uncertainty_weight: 0.0
+
+    # Disable Stage-3 halo and rotated-box support supervision.
+    halo_size: 0
+    box_coverage_loss_weight: 0.0
+
+  # The only proposed guidance retained in this row.
+  roadside_uncertainty:
+    enabled: true
+
+  # Disable the later localization-quality contribution.
+  heads:
+    object:
+      quality_cfg:
+        enabled: false
+      bbox_coder:
+        score_threshold: 0.05
+      test_cfg:
+        score_threshold: 0.05
+

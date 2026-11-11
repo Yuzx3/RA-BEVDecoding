@@ -1,0 +1,16 @@
+{
+  "unit_tests_passed": 10,
+  "rcooper_original_vs_integrated_random_fixture_frames": 50,
+  "rcooper_metrics_exactly_equal": true,
+  "dair_geometry_functions_unchanged": [
+    "get_lidar_3d_8points",
+    "get_camera_3d_8points",
+    "bbbox2bbox",
+    "get_lidar2cam"
+  ],
+  "installer_dry_run_apply_and_idempotence": "PASS",
+  "real_dataset_or_GPU_test": false,
+  "official_protocol_external_verification": false,
+  "source_archive": "bev.zip",
+  "source_archive_sha256": "ee8f0067905cb6aadd39f48465e24905be2a0329cbc061459c7664094dc95fd0"
+}

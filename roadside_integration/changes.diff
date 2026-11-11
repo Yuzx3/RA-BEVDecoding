@@ -1,0 +1,399 @@
+--- original/evaluators/det_evaluators.py
++++ integrated/evaluators/det_evaluators.py
+@@ -33,6 +33,7 @@
+ from pyquaternion import Quaternion
+ 
+ from evaluators.result2kitti import result2kitti, result2kitti_rope3d, kitti_evaluation
++from evaluators.roadside_protocol import normalize_protocol, dair_sample_ids
+ 
+ 
+ __all__ = ['RoadSideEvaluator']
+@@ -73,9 +74,7 @@
+         self.gt_label_path = gt_label_path
+         self.modality = modality
+         self.output_dir = output_dir
+-        self.eval_protocol = str(
+-            eval_protocol if eval_protocol is not None else "dair_kitti"
+-        ).lower()
++        self.eval_protocol = normalize_protocol(eval_protocol)
+         self.eval_score_threshold = (
+             None
+             if eval_score_threshold is None
+@@ -125,35 +124,24 @@
+         out_dir=None,
+         pipeline=None,
+     ):
++        if self.eval_protocol != "dair_kitti":
++            raise NotImplementedError(
++                "RoadSideEvaluator handles dair_kitti only. RCooper must use "
++                "V2XDataset.evaluate -> rcooper_eval. V2X-Real evaluator is "
++                "incomplete in the supplied archive and is not repaired here."
++            )
++        image_ids = dair_sample_ids(meta["token"] for meta in img_metas)
+         result_files, tmp_dir = self.format_results(results, img_metas,
+                                                     result_names,
+                                                     jsonfile_prefix)
+         print(result_files, tmp_dir)
+-        if self.eval_protocol == "v2x_real":
+-            score_threshold = (
+-                0.20
+-                if self.eval_score_threshold is None
+-                else self.eval_score_threshold
+-            )
+-            pred_label_path = result2kitti(
+-                result_files["img_bbox"],
+-                out_dir,
+-                self.data_root,
+-                self.gt_label_path,
+-                demo=False,
+-                category_map=category_map_v2x_real,
+-                score_threshold=score_threshold,
+-            )
+-            return v2x_real_evaluation(
+-                pred_label_path,
+-                self.gt_label_path,
+-                metric_path=(out_dir + "/tmp/metric/v2x_real"),
+-            )
+-        if 1:# 'dair' in self.data_root:
+-            pred_label_path = result2kitti(result_files["img_bbox"], out_dir, self.data_root, self.gt_label_path, demo=False)
+-        else:
+-            pred_label_path = result2kitti_rope3d(result_files["img_bbox"], out_dir, self.data_root, self.gt_label_path, demo=False)
+-        return kitti_evaluation(pred_label_path, self.gt_label_path, current_classes=self.current_classes, metric_path= (out_dir + '/tmp/metric') )
++        threshold = 0.45 if self.eval_score_threshold is None else self.eval_score_threshold
++        pred_label_path = result2kitti(
++            result_files["img_bbox"], out_dir, self.data_root, self.gt_label_path,
++            demo=False, score_threshold=threshold)
++        return kitti_evaluation(
++            pred_label_path, self.gt_label_path, current_classes=self.current_classes,
++            metric_path=osp.join(out_dir, 'tmp', 'metric'), image_ids=image_ids)
+ 
+     def _format_bbox(self, results, img_metas, jsonfile_prefix=None):
+         nusc_annos = {}
+--- original/evaluators/rcooper_eval.py
++++ integrated/evaluators/rcooper_eval.py
+@@ -439,9 +439,14 @@
+ 
+ def evaluate_rcooper_dataset(dataset, results, logger=None):
+     """Evaluate CenterHead output with the public RCooper AP procedure."""
+-    prediction_dir, exported_frames = export_rcooper_kitti_predictions(
+-        dataset, results
+-    )
++    from evaluators.roadside_protocol import validate_results
++    validate_results(dataset, results)
++    if list(dataset.classes) != ["car"]:
++        raise ValueError("RCooper evaluator requires object_classes: [car]")
++    if getattr(dataset, "export_kitti_predictions", True):
++        prediction_dir, exported_frames = export_rcooper_kitti_predictions(dataset, results)
++    else:
++        prediction_dir, exported_frames = None, 0
+     prediction_frames = []
+     gt_frames = []
+     cams = list(dataset.ida_aug_conf["cams"])
+--- original/evaluators/result2kitti.py
++++ integrated/evaluators/result2kitti.py
+@@ -80,8 +80,12 @@
+             boxes.append(box)
+     return boxes
+ 
+-def kitti_evaluation(pred_label_path, gt_label_path, current_classes=["Car", "Pedestrian", "Cyclist"], metric_path="metric"):
+-    pred_annos, image_ids = kitti.get_label_annos(pred_label_path, return_ids=True)
++def kitti_evaluation(pred_label_path, gt_label_path, current_classes=["Car", "Pedestrian", "Cyclist"], metric_path="metric", image_ids=None):
++    from evaluators.roadside_protocol import augment_dair_metrics
++    if image_ids is None:
++        pred_annos, image_ids = kitti.get_label_annos(pred_label_path, return_ids=True)
++    else:
++        pred_annos = kitti.get_label_annos(pred_label_path, image_ids=image_ids)
+     gt_annos = kitti.get_label_annos(gt_label_path, image_ids=image_ids)
+     print(len(pred_annos), len(gt_annos))
+     result, ret_dict = kitti_eval(gt_annos, pred_annos, current_classes=current_classes, metric="R40")
+@@ -90,7 +94,7 @@
+     with open(os.path.join(metric_path, "R40", 'epoch_result_{}.txt'.format(round(mAP_3d_moderate, 2))), "w") as f:
+         f.write(result)
+     print(result)
+-    return mAP_3d_moderate, result
++    return augment_dair_metrics(ret_dict, current_classes), result
+ 
+ def write_kitti_in_txt(pred_lines, path_txt):
+     wf = open(path_txt, "w")
+@@ -216,7 +220,7 @@
+     calib = np.array(cam_K).reshape([3, 3], order="C")
+     return calib
+     
+-def result2kitti(results_file, results_path, dair_root, gt_label_path, demo=False):
++def result2kitti(results_file, results_path, dair_root, gt_label_path, demo=False, score_threshold=0.45):
+     with open(results_file,'r',encoding='utf8')as fp:
+         results = json.load(fp)["results"]
+     for sample_token in tqdm(results.keys()):
+@@ -254,7 +258,7 @@
+ 
+             box = get_lidar_3d_8points([w, l, h], yaw_lidar, [x, y, z + h/2])
+             box2d = bbbox2bbox(box, Tr_velo_to_cam, camera_intrinsic)
+-            if detection_score > 0.45 and class_name in category_map_dair.keys():
++            if detection_score > score_threshold and class_name in category_map_dair.keys():
+                 i1 = category_map_dair[class_name]
+                 i2 = str(0)
+                 i3 = str(0)
+@@ -344,4 +348,4 @@
+             label_path = os.path.join(gt_label_path, "{:06d}".format(sample_id) + ".txt")
+             demo_file = os.path.join(results_path, "demo", "{:06d}".format(sample_id) + ".jpg")
+             pcd_vis(bboxes, demo_file, label_path)
+-    return os.path.join(results_path, "data")+    return os.path.join(results_path, "data")
+--- original/evaluators/roadside_protocol.py
++++ integrated/evaluators/roadside_protocol.py
+@@ -0,0 +1,60 @@
++"""Shared validation, not a shared metric: DAIR and RCooper remain distinct."""
++from pathlib import Path
++
++
++def normalize_protocol(value):
++    value = str(value or "dair_kitti").strip().lower()
++    if value not in ("dair_kitti", "rcooper", "v2x_real"):
++        raise ValueError("Unknown evaluation protocol: {!r}".format(value))
++    return value
++
++
++def validate_results(dataset, results):
++    if dataset.is_train or dataset.use_cbgs:
++        raise ValueError("Evaluation requires is_train=False and use_cbgs=False")
++    if len(results) != len(dataset.infos):
++        raise ValueError("Predictions/infos count mismatch: {} vs {}".format(
++            len(results), len(dataset.infos)))
++    seen = set()
++    for index, (result, info) in enumerate(zip(results, dataset.infos)):
++        token = str(info["sample_token"])
++        if token in seen:
++            raise ValueError("Duplicate sample_token: " + token)
++        seen.add(token)
++        actual = result.get("metas", {}).get("token")
++        if actual is None or str(actual) != token:
++            raise ValueError("Result order/token mismatch at index {}: {} != {}".format(
++                index, actual, token))
++        for key in ("boxes_3d", "scores_3d", "labels_3d"):
++            if key not in result:
++                raise KeyError("Missing result key: " + key)
++        if not (len(result["boxes_3d"]) == len(result["scores_3d"]) ==
++                len(result["labels_3d"])):
++            raise ValueError("Box/score/label counts differ at " + token)
++
++
++def dair_sample_ids(tokens):
++    ids = []
++    for token in tokens:
++        stem = Path(str(token).replace("\\", "/")).stem
++        if not stem.isdigit():
++            raise ValueError("DAIR requires numeric image filenames: " + str(token))
++        ids.append(int(stem))
++    if len(ids) != len(set(ids)):
++        raise ValueError("DAIR token basenames collide; refusing to overwrite frame labels")
++    return ids
++
++
++def augment_dair_metrics(ret_dict, current_classes):
++    """Expose class/threshold metrics without changing KITTI matching or AP."""
++    metrics = {key: float(value) for key, value in ret_dict.items()}
++    # Preserve the historical (misnamed) key for old checkpoint hooks.
++    metrics["dair/3d_mAP_moderate"] = metrics["KITTI/Car_3D_moderate_strict"]
++    for difficulty in ("easy", "moderate", "hard"):
++        for mode in ("strict", "loose"):
++            keys = ["KITTI/{}_3D_{}_{}".format(c, difficulty, mode)
++                    for c in current_classes]
++            if all(key in metrics for key in keys):
++                metrics["dair/3d_mAP_{}_{}".format(difficulty, mode)] = (
++                    sum(metrics[key] for key in keys) / len(keys))
++    return metrics
+--- original/mmdet3d/datasets/v2x_dataset.py
++++ integrated/mmdet3d/datasets/v2x_dataset.py
+@@ -41,6 +41,7 @@
+ import pyquaternion
+ from pyquaternion import Quaternion
+ from evaluators.det_evaluators import RoadSideEvaluator
++from evaluators.roadside_protocol import normalize_protocol, validate_results
+ 
+ __all__ = ['V2XDataset']
+ 
+@@ -296,6 +297,7 @@
+         self.is_train = is_train
+         self.ida_aug_conf = ida_aug_conf
+         self.data_root = data_root
++        eval_protocol = normalize_protocol(eval_protocol)
+         self.eval_protocol = eval_protocol
+         self.result_root = result_root
+         if not os.path.exists(result_root):
+@@ -1038,7 +1040,8 @@
+         logger=None,
+         **kwargs,
+     ):
+-        # RCooper uses its official single-class AP@0.3/0.5/0.7 protocol,
++        validate_results(self, results)
++        # RCooper uses its supplied single-class BEV AP@0.3/0.5/0.7 protocol,
+         # not the DAIR/KITTI R40 conversion below.
+         if self.eval_protocol == "rcooper":
+             from evaluators.rcooper_eval import evaluate_rcooper_dataset
+--- original/scripts/test_roadside.py
++++ integrated/scripts/test_roadside.py
+@@ -0,0 +1,165 @@
++"""Single-GPU FP32/FP16 testing; no quantization and no training-set loading."""
++import argparse
++import json
++import sys
++from functools import partial
++from pathlib import Path
++
++REPO = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(REPO))
++
++
++def parse_args():
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("config", help="Actual full experiment config or recursive Torchpack YAML")
++    p.add_argument("checkpoint", nargs="?", help="Trusted state-dict checkpoint")
++    p.add_argument("--protocol", required=True, choices=("dair_kitti", "rcooper"))
++    p.add_argument("--split", choices=("test", "val"), default="test")
++    p.add_argument("--output", required=True, help="New/empty result directory")
++    p.add_argument("--precision", choices=("config", "fp32", "fp16"), default="config")
++    p.add_argument("--workers", type=int, default=2)
++    p.add_argument("--seed", type=int, default=0)
++    p.add_argument("--dair-score-threshold", type=float, default=None,
++                   help="Optional override. Legacy default is >0.45; affects AP comparability.")
++    p.add_argument("--predictions", help="Re-evaluate trusted result.pkl; no model forward")
++    p.add_argument("--check-only", action="store_true", help="Validate dataset paths and protocol only")
++    p.add_argument("--no-export-kitti", action="store_true", help="RCooper only; evaluate from PKL GT without TXT export")
++    return p.parse_args()
++
++
++def preflight(dataset, protocol):
++    from evaluators.roadside_protocol import dair_sample_ids
++    root = Path(dataset.data_root)
++    cams = list(dataset.ida_aug_conf["cams"])
++    if not dataset.infos:
++        raise ValueError("Empty dataset")
++    tokens = [str(info["sample_token"]) for info in dataset.infos]
++    if len(set(tokens)) != len(tokens):
++        raise ValueError("Duplicate sample tokens")
++    ids = dair_sample_ids(tokens) if protocol == "dair_kitti" else None
++    if protocol == "rcooper" and list(dataset.classes) != ["car"]:
++        raise ValueError("Supplied RCooper evaluator assumes one merged class: object_classes: [car]")
++    lidar_ids = set()
++    for index, info in enumerate(dataset.infos):
++        lidar = Path(info["lidar_infos"]["LIDAR_TOP"]["filename"])
++        paths = [root / lidar]
++        for cam in cams:
++            paths.append(root / info["cam_infos"][cam]["filename"])
++        if protocol == "dair_kitti":
++            sid = "{:06d}".format(ids[index])
++            paths.extend([root / "calib/camera_intrinsic" / (sid + ".json"),
++                          root / "calib/virtuallidar_to_camera" / (sid + ".json"),
++                          Path(dataset.evaluator.gt_label_path) / (sid + ".txt")])
++        else:
++            # Needed by the current loader even if KITTI export is disabled.
++            paths.append(root / "training/calib" / (lidar.stem + ".txt"))
++            if lidar.stem in lidar_ids:
++                raise ValueError("Duplicate exported LiDAR file ID: " + lidar.stem)
++            lidar_ids.add(lidar.stem)
++            if "ann_infos" not in info:
++                raise KeyError("RCooper requires ann_infos in validation PKL")
++        for path in paths:
++            if not path.is_file():
++                raise FileNotFoundError("Frame {}: {}".format(tokens[index], path))
++    return {"frames": len(tokens), "first_token": tokens[0],
++            "last_token": tokens[-1], "classes": list(dataset.classes), "cameras": cams}
++
++
++def main():
++    args = parse_args()
++    if args.protocol != "dair_kitti" and args.dair_score_threshold is not None:
++        raise ValueError("--dair-score-threshold is not a RCooper option")
++    if args.protocol != "rcooper" and args.no_export_kitti:
++        raise ValueError("DAIR requires KITTI conversion")
++    if args.dair_score_threshold is not None and not 0 <= args.dair_score_threshold <= 1:
++        raise ValueError("Score threshold must be in [0,1]")
++    if not args.check_only and not args.predictions and not args.checkpoint:
++        raise ValueError("Provide checkpoint or --predictions")
++    out = Path(args.output).resolve()
++    if out.exists() and any(out.iterdir()):
++        raise FileExistsError("Use a NEW/EMPTY --output to avoid mixing predictions: " + str(out))
++
++    import mmcv
++    import torch
++    from mmcv import Config
++    from torchpack.utils.config import configs
++    from mmdet3d.utils import recursive_eval
++    from mmdet3d.datasets import build_dataset, build_dataloader
++    from mmdet3d.datasets.v2x_dataset import collate_fn
++    from mmdet.apis import set_random_seed
++
++    configs.load(args.config, recursive=True)
++    cfg = Config(recursive_eval(configs), filename=args.config)
++    node = cfg.data[args.split]
++    if node.get("type") != "V2XDataset" or "dataset" not in node:
++        raise ValueError("This entry requires the supplied V2XDataset schema, without wrappers")
++    data_cfg = node.dataset
++    old_protocol = data_cfg.get("eval_protocol", "dair_kitti")
++    data_cfg.eval_protocol = args.protocol
++    data_cfg.result_root = str(out)
++    data_cfg.is_train = False
++    data_cfg.use_cbgs = False
++    if args.dair_score_threshold is not None:
++        data_cfg.eval_score_threshold = args.dair_score_threshold
++    set_random_seed(args.seed, deterministic=True)
++    dataset = build_dataset(node)
++    dataset.export_kitti_predictions = not args.no_export_kitti
++    info = preflight(dataset, args.protocol)
++    threshold = (dataset.evaluator.eval_score_threshold
++                 if dataset.evaluator.eval_score_threshold is not None else 0.45)
++    fp16 = (args.precision == "fp16" or
++            (args.precision == "config" and cfg.get("fp16") is not None))
++    report = dict(info, protocol=args.protocol, original_config_protocol=old_protocol,
++                  config=str(Path(args.config).resolve()), checkpoint=args.checkpoint,
++                  predictions=args.predictions, split=args.split, seed=args.seed,
++                  precision="fp16" if fp16 else "fp32", batch_size=1,
++                  quantized=False, timing="Not benchmarked by this entry",
++                  score_threshold=threshold if args.protocol == "dair_kitti" else 0.20,
++                  max_detections=100 if args.protocol == "rcooper" else "model config",
++                  metric_scope=("KITTI R40: 2D/BEV/3D, strict and loose; percentages"
++                                if args.protocol == "dair_kitti" else
++                                "Supplied rotated BEV AP; fractions [0,1]; frame-order + global diagnostic"))
++    out.mkdir(parents=True, exist_ok=True)
++    cfg.dump(str(out / "resolved_config.yaml"))
++    (out / "run_protocol.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
++    print(json.dumps(report, indent=2))
++    if args.check_only:
++        print("Dataset preflight passed. Model inference was NOT tested.")
++        return
++    if args.predictions:
++        # Pickles/checkpoints can execute code: only load trusted experiment files.
++        outputs = mmcv.load(args.predictions)
++    else:
++        from mmcv.parallel import MMDataParallel
++        from mmcv.runner import load_checkpoint, wrap_fp16_model
++        from mmdet3d.models import build_model
++        from mmdet3d.apis import single_gpu_test
++        if not torch.cuda.is_available():
++            raise RuntimeError("CUDA required for this model; use your original Linux environment")
++        torch.cuda.set_device(0)
++        cfg.model.pretrained = None
++        cfg.model.train_cfg = None
++        model = build_model(cfg.model, test_cfg=cfg.get("test_cfg"))
++        if fp16:
++            wrap_fp16_model(model)
++        checkpoint = load_checkpoint(model, args.checkpoint, map_location="cpu", strict=True)
++        saved_classes = checkpoint.get("meta", {}).get("CLASSES")
++        if saved_classes is not None and list(saved_classes) != list(dataset.classes):
++            raise ValueError("Checkpoint CLASSES differ from dataset class order")
++        model.CLASSES = dataset.classes
++        loader = build_dataloader(dataset, samples_per_gpu=1,
++                                  workers_per_gpu=args.workers, dist=False, shuffle=False)
++        loader.collate_fn = partial(collate_fn, is_return_depth=False)
++        model = MMDataParallel(model.cuda(), device_ids=[0])
++        outputs = single_gpu_test(model, loader)
++        mmcv.dump(outputs, str(out / "results.pkl"))
++    # V2XDataset validates length, token ordering and class-array lengths.
++    metrics = dataset.evaluate(outputs)
++    (out / "metrics.json").write_text(
++        json.dumps({key: float(value) for key, value in metrics.items()}, indent=2),
++        encoding="utf-8")
++    print(metrics)
++
++
++if __name__ == "__main__":
++    main()
