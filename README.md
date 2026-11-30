@@ -130,12 +130,8 @@ outputs/<experiment>/
 Evaluation uses batch size 1 without PTQ. Use a new or empty output directory for each run.
 
 🙏 Acknowledgements
+
 This project builds on BEVFusion, MMDetection3D, MMCV, and Torchpack, and uses the DAIR-V2X and RCooper datasets. We thank the authors and maintainers for their contributions.
-📝 Citation
-To reference this repository:
-@misc{oarbev,
-  title        = {Region-Adaptive BEV Decoding for Roadside Multimodal 3D Object Detection},
-  howpublished = {\url{https://github.com/Yuzx3/OAR-BEV}}
-}
+
 📄 License
 Third-party source files retain their original copyright and license notices. See the corresponding source headers and SOURCE_NOTES.md for provenance information.
