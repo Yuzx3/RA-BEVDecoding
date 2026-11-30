@@ -115,14 +115,16 @@ CUDA_VISIBLE_DEVICES=0 python scripts/test_roadside.py \
   --workers 2 \
   --output outputs/rcooper_val
   
-The included evaluator reports AP using rotated BEV IoU at thresholds of 0.3, 0.5, and 0.7. Predictions are filtered at a score threshold of 0.20, with up to 100 detections per frame.
-Output
-
 outputs/<experiment>/
+
 ├── resolved_config.yaml
+
 ├── run_protocol.json
+
 ├── results.pkl
+
 ├── metrics.json
+
 └── data/
 
 Evaluation uses batch size 1 without PTQ. Use a new or empty output directory for each run.
