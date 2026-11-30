@@ -32,13 +32,21 @@ DAIR-V2X-I
 Prepare the infrastructure-side images, point clouds, calibration files, annotation info files, and KITTI-format ground-truth labels. Configure the corresponding paths through dataset_root, dataset_kitti_root, and ann_file.
 RCooper
 Prepare the converted dataset with the following structure:
+
 <rcooper_root>/
+
 ├── rcooper_infos_train.pkl
+
 ├── rcooper_infos_val.pkl
+
 └── training/
+
     ├── velodyne/
+    
     ├── calib/
+    
     └── image_2/
+    
 RCooper evaluation uses ground-truth annotations stored in ann_infos and the preprocessed vehicle class object_classes: [car].
 Configuration
 Set eval_protocol under data.train.dataset, data.val.dataset, and data.test.dataset:
