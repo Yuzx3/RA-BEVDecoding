@@ -55,12 +55,17 @@ eval_protocol: dair_kitti
 
 Specify the experiment configuration and checkpoint paths:
 DAIR_CONFIG=/path/to/dair/configs.yaml
+
 DAIR_CHECKPOINT=/path/to/dair/checkpoint.pth
 
 RCOOPER_CONFIG=/path/to/rcooper/configs.yaml
+
 RCOOPER_CHECKPOINT=/path/to/rcooper/checkpoint.pth
+
 🚀 Training
+
 DAIR-V2X-I
+
 CUDA_VISIBLE_DEVICES=0 torchpack dist-run -np 1 python scripts/train.py \
   "$DAIR_CONFIG" \
   --run-dir runs/oarbev_dair \
@@ -68,7 +73,9 @@ CUDA_VISIBLE_DEVICES=0 torchpack dist-run -np 1 python scripts/train.py \
   --keep-best 3 \
   --best-metric dair/3d_mAP_moderate_loose \
   --best-rule greater
+  
 RCooper
+
 CUDA_VISIBLE_DEVICES=0 torchpack dist-run -np 1 python scripts/train.py \
   "$RCOOPER_CONFIG" \
   --run-dir runs/oarbev_rcooper \
@@ -76,6 +83,7 @@ CUDA_VISIBLE_DEVICES=0 torchpack dist-run -np 1 python scripts/train.py \
   --keep-best 3 \
   --best-metric rcooper/AP@0.5 \
   --best-rule greater
+  
 For multi-GPU training, adjust CUDA_VISIBLE_DEVICES and -np accordingly. Training schedules, batch size, and optimization settings are specified in the configuration.
 📈 Evaluation
 DAIR-V2X-I
@@ -100,15 +108,19 @@ CUDA_VISIBLE_DEVICES=0 python scripts/test_roadside.py \
   --split val \
   --workers 2 \
   --output outputs/rcooper_val
+  
 The included evaluator reports AP using rotated BEV IoU at thresholds of 0.3, 0.5, and 0.7. Predictions are filtered at a score threshold of 0.20, with up to 100 detections per frame.
 Output
+
 outputs/<experiment>/
 ├── resolved_config.yaml
 ├── run_protocol.json
 ├── results.pkl
 ├── metrics.json
 └── data/
+
 Evaluation uses batch size 1 without PTQ. Use a new or empty output directory for each run.
+
 🙏 Acknowledgements
 This project builds on BEVFusion, MMDetection3D, MMCV, and Torchpack, and uses the DAIR-V2X and RCooper datasets. We thank the authors and maintainers for their contributions.
 📝 Citation
