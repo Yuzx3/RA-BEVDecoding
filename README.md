@@ -1,8 +1,12 @@
 Region-Adaptive BEV Decoding for Roadside Multimodal 3D Object Detection
+
 OAR-BEV is a camera–LiDAR 3D object detector for roadside perception, built on BEVFusion. This repository supports training and evaluation on DAIR-V2X-I and RCooper.
 🔭 Overview
+
 OAR-BEV combines multimodal observation-guided regional priority modeling with global–local BEV decoding. A lightweight global branch maintains full-scene representations, while a local branch refines selected regions with neighboring context and writes the core features back to the unified BEV representation.
+
 🧩 Method
+
 Component	Implementation
 Detector	mmdet3d/models/fusion_models/bevfusion.py
 Regional priority and global–local decoding	mmdet3d/models/fusion_models/adaptive_bev.py
@@ -13,14 +17,19 @@ Detection head	mmdet3d/models/heads/bbox/centerpoint.py
 
 
 🛠️ Installation
+
 Use a compatible BEVFusion environment with PyTorch, CUDA, MMCV, MMDetection, and Torchpack.
 git clone https://github.com/Yuzx3/OAR-BEV.git
 cd OAR-BEV
 
 conda activate bevfusion
+
 python setup.py develop
+
 All commands below are executed from the repository root.
+
 📦 Data Preparation
+
 DAIR-V2X-I
 Prepare the infrastructure-side images, point clouds, calibration files, annotation info files, and KITTI-format ground-truth labels. Configure the corresponding paths through dataset_root, dataset_kitti_root, and ann_file.
 RCooper
@@ -35,11 +44,15 @@ Prepare the converted dataset with the following structure:
 RCooper evaluation uses ground-truth annotations stored in ann_infos and the preprocessed vehicle class object_classes: [car].
 Configuration
 Set eval_protocol under data.train.dataset, data.val.dataset, and data.test.dataset:
+
 # DAIR-V2X-I
+
 eval_protocol: dair_kitti
 
 # RCooper
+
 # eval_protocol: rcooper
+
 Specify the experiment configuration and checkpoint paths:
 DAIR_CONFIG=/path/to/dair/configs.yaml
 DAIR_CHECKPOINT=/path/to/dair/checkpoint.pth
