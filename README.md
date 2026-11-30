@@ -24,8 +24,6 @@ conda activate bevfusion
 
 python setup.py develop
 
-All commands below are executed from the repository root.
-
 📦 Data Preparation
 
 DAIR-V2X-I
@@ -105,8 +103,6 @@ Protocol	Car IoU	Pedestrian IoU	Cyclist IoU
 Loose	0.50	0.25	0.25
 Strict	0.70	0.50	0.50
 
-
-The metric dair/3d_mAP_moderate_loose denotes the mean Moderate 3D AP across the three classes under the loose protocol.
 RCooper
 CUDA_VISIBLE_DEVICES=0 python scripts/test_roadside.py \
   "$RCOOPER_CONFIG" "$RCOOPER_CHECKPOINT" \
@@ -127,7 +123,6 @@ outputs/<experiment>/
 
 └── data/
 
-Evaluation uses batch size 1 without PTQ. Use a new or empty output directory for each run.
 
 🙏 Acknowledgements
 
