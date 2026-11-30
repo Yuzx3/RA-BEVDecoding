@@ -1,9 +1,9 @@
 Region-Adaptive BEV Decoding for Roadside Multimodal 3D Object Detection
 
-OAR-BEV is a camera–LiDAR 3D object detector for roadside perception, built on BEVFusion. This repository supports training and evaluation on DAIR-V2X-I and RCooper.
+This repository supports training and evaluation on DAIR-V2X-I and RCooper.
 🔭 Overview
 
-OAR-BEV combines multimodal observation-guided regional priority modeling with global–local BEV decoding. A lightweight global branch maintains full-scene representations, while a local branch refines selected regions with neighboring context and writes the core features back to the unified BEV representation.
+This work multimodal observation-guided regional priority modeling with global–local BEV decoding. A lightweight global branch maintains full-scene representations, while a local branch refines selected regions with neighboring context and writes the core features back to the unified BEV representation.
 
 🧩 Method
 
@@ -19,8 +19,6 @@ Detection head	mmdet3d/models/heads/bbox/centerpoint.py
 🛠️ Installation
 
 Use a compatible BEVFusion environment with PyTorch, CUDA, MMCV, MMDetection, and Torchpack.
-git clone https://github.com/Yuzx3/OAR-BEV.git
-cd OAR-BEV
 
 conda activate bevfusion
 
