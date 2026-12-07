@@ -475,7 +475,16 @@ class BEVFusion(Base3DFusionModel):
         # (for example 128x128 and 256x256 in the 0.4 m configuration).
         # Align both the main features and auxiliary uncertainty maps before
         # fusion so every downstream component operates on the same grid.
-        features, fusion_target_size = self._align_bev_tensors(features)
+        # Match the declared decoder lattice, not the largest encoder grid.
+        # RCooper: 0.5 m pillars (400x400) -> 1.0 m fused BEV (200x200).
+        # DAIR: both encoders and the decoder already use 128x128.
+        target_size = (
+            self.adaptive_bev.bev_shape
+            if self.adaptive_bev is not None else None
+        )
+        features, fusion_target_size = self._align_bev_tensors(
+            features, target_size=target_size
+        )
         if uncertainties:
             uncertainties, _ = self._align_bev_tensors(
                 uncertainties,
