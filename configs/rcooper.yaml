@@ -1,0 +1,257 @@
+# Standalone configuration: no parent/default YAML is loaded.
+# Release training recipe, not a recovered historical run configuration.
+# Edit dataset paths and source-image dimensions before training.
+dataset_root: data/rcooper
+dataset_kitti_root: data/rcooper/training/label_2
+train_ann_file: ${dataset_root + "/rcooper_infos_train.pkl"}
+val_ann_file: ${dataset_root + "/rcooper_infos_val.pkl"}
+# The labeled validation split is used for evaluation by default, NOT hidden test GT.
+test_ann_file: ${val_ann_file}
+result_root: outputs/rcooper
+eval_protocol: rcooper
+source_image_height: 1080
+source_image_width: 1920
+image_size: [512, 512]
+point_cloud_range: [-100.0, -100.0, -11.0, 100.0, 100.0, 0.0]
+pillar_voxel_size: [0.5, 0.5, 11.0]
+# CenterHead encoding grid; effective cell pitch = voxel_size * out_size_factor.
+voxel_size: [0.5, 0.5, 11.0]
+object_classes: [car]
+# RCooper ann_infos must already use the merged vehicle.car category.
+# This release does not silently relabel categories or fuse roadside nodes.
+
+seed: 0
+deterministic: false
+cudnn_benchmark: false
+max_epochs: 60
+load_from: null
+resume_from: null
+run_dir: runs/rcooper
+fp16:
+  loss_scale: {init_scale: 512.0, growth_interval: 4000}
+runner: {type: CustomEpochBasedRunner, max_epochs: "${max_epochs}"}
+checkpoint_config: {interval: 5, max_keep_ckpts: -1}
+evaluation: {interval: 5}
+topk_checkpoint_config:
+  filename_tmpl: epoch_{}.pth
+  interval: 5
+  metric: rcooper/AP@0.5
+  rule: greater
+  top_k: 3
+log_config:
+  interval: 50
+  hooks:
+    - {type: TextLoggerHook}
+    - {type: TensorboardLoggerHook}
+
+data:
+  samples_per_gpu: 2
+  workers_per_gpu: 4
+  train:
+    type: V2XDataset
+    dataset: &dataset_options
+      dataset_root: ${dataset_root}
+      dataset_kitti_root: ${dataset_kitti_root}
+      result_root: ${result_root}
+      ann_file: ${train_ann_file}
+      eval_protocol: ${eval_protocol}
+      eval_score_threshold: 0.20
+      final_dim: ${image_size}
+      H: ${source_image_height}
+      W: ${source_image_width}
+      cams: [CAM_FRONT]
+      Ncams: 1
+      object_classes: ${object_classes}
+      is_train: true
+      use_cbgs: false
+      num_sweeps: 1
+      img_mean: [123.675, 116.28, 103.53]
+      img_std: [58.395, 57.12, 57.375]
+      to_rgb: true
+      return_depth: false
+  val:
+    type: V2XDataset
+    dataset:
+      <<: *dataset_options
+      ann_file: ${val_ann_file}
+      is_train: false
+  test:
+    type: V2XDataset
+    dataset:
+      <<: *dataset_options
+      ann_file: ${test_ann_file}
+      is_train: false
+
+model:
+  type: BEVFusion
+  encoders:
+    camera:
+      backbone:
+        type: ResNet
+        depth: 34
+        out_indices: [1, 2, 3]
+        init_cfg:
+          type: Pretrained
+          checkpoint: https://download.pytorch.org/models/resnet34-333f7ec4.pth
+      neck:
+        type: GeneralizedLSSFPN
+        in_channels: [128, 256, 512]
+        out_channels: 256
+        start_level: 0
+        num_outs: 3
+        norm_cfg: {type: BN2d, requires_grad: true}
+        act_cfg: {type: ReLU, inplace: true}
+        upsample_cfg: {mode: bilinear, align_corners: false}
+      vtransform:
+        type: LSSV2XTransform
+        in_channels: 256
+        out_channels: 80
+        image_size: ${image_size}
+        feature_size: [32, 32]
+        xbound: [-100.0, 100.0, 1.0]
+        ybound: [-100.0, 100.0, 1.0]
+        zbound: [-11.0, 0.0, 11.0]
+        # Legacy V2X ray/height-plane transform: last value is BIN COUNT, not step.
+        dbound: [-2.0, 0.0, 90]
+        downsample: 1
+    lidar:
+      voxelize_reduce: false
+      voxelize:
+        max_num_points: 10
+        point_cloud_range: ${point_cloud_range}
+        voxel_size: ${pillar_voxel_size}
+        max_voxels: [120000, 160000]
+      backbone:
+        type: PointPillarsEncoder
+        pts_voxel_encoder:
+          type: PillarFeatureNet
+          in_channels: 4
+          voxel_size: ${pillar_voxel_size}
+          point_cloud_range: ${point_cloud_range}
+        pts_middle_encoder:
+          type: PointPillarsScatter
+          in_channels: 64
+          output_shape: [400, 400]
+  fuser: {type: ConvFuser, in_channels: [80, 64], out_channels: 80}
+  # Retained as architecture metadata; not instantiated when replace_decoder=true.
+  decoder:
+    backbone:
+      type: GeneralizedResNet
+      in_channels: 80
+      blocks: [[2, 128, 2], [2, 256, 2], [2, 512, 1]]
+    neck:
+      type: LSSFPN
+      in_channels: [512, 128]
+      in_indices: [-1, 0]
+      out_channels: 256
+      scale_factor: 2
+  roadside_uncertainty:
+    enabled: true
+    density_range_scale: 30.0
+    density_temperature: 0.5
+    minimum_expected_points: 2.0
+    scatter_scale: 4.0
+  adaptive_bev:
+    enabled: true
+    replace_decoder: true
+    in_channels: 80
+    out_channels: 256
+    bev_shape: [200, 200]
+    tile_size: 10
+    topk: 75
+    topk_schedule: []
+    temperature: 0.5
+    coarse_scale: 2
+    hidden_channels: 128
+    utility_channels: 32
+    uncertainty_channels: 4
+    # Fixed geometry prior inherited from the DAIR recipe; verify installation height.
+    camera_height: 6.0
+    xbound: [-100.0, 100.0, 1.0]
+    ybound: [-100.0, 100.0, 1.0]
+    halo_size: 2
+    halo_padding_mode: replicate
+    auto_utility_target: true
+    utility_loss_weight: 1.0
+    utility_focal_gamma: 2.0
+    utility_positive_weight: 2.0
+    coverage_loss_weight: 0.5
+    target_base_sigma: 0.75
+    target_class_weights: [1.0]
+    target_distance_weight: 0.2
+    target_uncertainty_weight: 0.15
+    box_coverage_loss_weight: 0.2
+    box_use_edge_midpoints: true
+    box_corner_weight: 1.0
+    box_edge_weight: 0.5
+    box_boundary_dilation: 0
+  heads:
+    map: null
+    object:
+      type: CenterHead
+      in_channels: 256
+      tasks: [[car]]
+      share_conv_channel: 64
+      common_heads: {reg: [2, 2], height: [1, 2], dim: [3, 2], rot: [2, 2], vel: [2, 2]}
+      separate_head: {type: SeparateHead, init_bias: -2.19, final_kernel: 3}
+      loss_cls: {type: GaussianFocalLoss, reduction: mean}
+      loss_bbox: {type: L1Loss, reduction: mean, loss_weight: 0.25}
+      norm_bbox: true
+      quality_cfg:
+        enabled: true
+        num_convs: 2
+        loss_weight: 0.5
+        init_bias: 2.0
+        fusion: product
+        default_score_alpha: 0.20
+        score_alpha: {car: 0.35}
+      train_cfg:
+        point_cloud_range: ${point_cloud_range}
+        grid_size: [400, 400, 1]
+        voxel_size: ${voxel_size}
+        out_size_factor: 2
+        dense_reg: 1
+        gaussian_overlap: 0.1
+        max_objs: 500
+        min_radius: 2
+        code_weights: [1, 1, 1, 1, 1, 1, 1, 1, 0, 0]
+      test_cfg:
+        post_center_limit_range: [-100.0, -100.0, -11.0, 100.0, 100.0, 0.0]
+        max_per_img: 100
+        max_pool_nms: false
+        min_radius: [4]
+        score_threshold: 0.20
+        out_size_factor: 2
+        voxel_size: ${voxel_size[:2]}
+        nms_type: [rotate]
+        nms_scale: [[1.0]]
+        pre_max_size: 1000
+        post_max_size: 100
+        nms_thr: 0.2
+      bbox_coder:
+        type: CenterPointBBoxCoder
+        pc_range: ${point_cloud_range}
+        post_center_range: [-100.0, -100.0, -11.0, 100.0, 100.0, 0.0]
+        max_num: 100
+        score_threshold: 0.20
+        out_size_factor: 2
+        voxel_size: ${voxel_size[:2]}
+        code_size: 9
+
+optimizer:
+  type: AdamW
+  lr: 1.0e-4
+  weight_decay: 0.02
+  paramwise_cfg:
+    custom_keys:
+      encoders.camera.backbone: {lr_mult: 0.1}
+optimizer_config:
+  grad_clip: {max_norm: 20, norm_type: 2}
+lr_config:
+  policy: CosineAnnealing
+  warmup: linear
+  warmup_iters: 1000
+  warmup_ratio: 0.1
+  min_lr_ratio: 0.02
+momentum_config: null
+
