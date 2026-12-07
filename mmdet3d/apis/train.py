@@ -38,6 +38,7 @@ from mmdet.datasets import build_dataloader, build_dataset, replace_ImageToTenso
 from mmdet3d.datasets import build_dataset as build_dataset_3d
 from mmdet3d.datasets.v2x_dataset import collate_fn
 from functools import partial
+from mmdet3d.utils.topk_checkpoint_hook import TopKMetricCheckpointHook
 
 
 def train_model(
@@ -150,6 +151,13 @@ def train_model(
         eval_cfg["by_epoch"] = cfg.runner["type"] != "IterBasedRunner"
         eval_hook = DistEvalHook
         runner.register_hook(eval_hook(val_dataloader, **eval_cfg))
+
+    # Checkpoint=50, evaluation=70, ranking=80, loggers=90 in MMCV 1.x.
+    if validate and cfg.get("topk_checkpoint_config"):
+        runner.register_hook(
+            TopKMetricCheckpointHook(**dict(cfg.topk_checkpoint_config)),
+            priority=80,
+        )
 
     if cfg.resume_from:
         runner.resume(cfg.resume_from)

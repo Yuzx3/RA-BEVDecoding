@@ -1,0 +1,54 @@
+{
+  "status": "PASS",
+  "python_files_syntax_checked": 230,
+  "dair_loose_metric_aggregation": "PASS",
+  "checkpoint_ranking": "PASS",
+  "configurations": [
+    {
+      "config": "dair.yaml",
+      "protocol": "dair_kitti",
+      "bev_shape": [
+        128,
+        128
+      ],
+      "pillar_shape": [
+        128,
+        128
+      ],
+      "regions": 256,
+      "topk": 48,
+      "epochs": 60,
+      "metric": "dair/3d_mAP_moderate_loose",
+      "decoder_forward_backward": "PASS",
+      "topk_unique": true,
+      "unselected_global_preserved": true,
+      "core_writeback": true,
+      "device": "cpu",
+      "torch": "1.13.1+cpu"
+    },
+    {
+      "config": "rcooper.yaml",
+      "protocol": "rcooper",
+      "bev_shape": [
+        200,
+        200
+      ],
+      "pillar_shape": [
+        400,
+        400
+      ],
+      "regions": 400,
+      "topk": 75,
+      "epochs": 60,
+      "metric": "rcooper/AP@0.5",
+      "decoder_forward_backward": "PASS",
+      "topk_unique": true,
+      "unselected_global_preserved": true,
+      "core_writeback": true,
+      "device": "cpu",
+      "torch": "1.13.1+cpu"
+    }
+  ],
+  "real_data_evaluation": "NOT RUN",
+  "full_model_cuda_inference": "NOT RUN"
+}
