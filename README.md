@@ -1,121 +1,104 @@
 # Region-Adaptive BEV Decoding for Roadside Multimodal 3D Object Detection
 
-This repository supports training and evaluation on **DAIR-V2X-I** and **RCooper**.
+Camera-LiDAR 3D object detection with observation-guided region priorities and global-local BEV decoding.
 
-## 🔭 Overview
+## Configurations
 
-This work combines **multimodal observation-guided regional priority modeling** with **global–local BEV decoding**. A lightweight global branch maintains full-scene representations, while a local branch refines selected regions with neighboring context and writes the core features back to the unified BEV representation.
+This package contains exactly two standalone configuration files.
 
-## 🧩 Method
+| Dataset | Configuration | Fused BEV | Region size | Top-K |
+| --- | --- | --- | --- | --- |
+| DAIR-V2X-I | [configs/dair.yaml](configs/dair.yaml) | 128 x 128 | 8 x 8 | 48 |
+| RCooper | [configs/rcooper.yaml](configs/rcooper.yaml) | 200 x 200 | 10 x 10 | 75 |
 
-| Component | Implementation |
-| :--- | :--- |
-| Detector | `mmdet3d/models/fusion_models/bevfusion.py` |
-| Regional priority and global–local decoding | `mmdet3d/models/fusion_models/adaptive_bev.py` |
-| Regional supervision | `mmdet3d/models/fusion_models/roadside_utility_targets.py` |
-| Camera observation encoding | `mmdet3d/models/vtransforms/lss.py` |
-| Observation statistics | `mmdet3d/models/roadside_uncertainty.py` |
-| Detection head | `mmdet3d/models/heads/bbox/centerpoint.py` |
+Both configurations enable observation encoding, regional supervision, Halo context, global-local decoding, and quality calibration. The release recipe uses 60 epochs, AdamW, and cosine learning-rate scheduling. It is not an archived configuration of the reported paper runs.
 
-## 🛠️ Installation
+## Installation
 
-Use a compatible BEVFusion environment with PyTorch, CUDA, MMCV, MMDetection, and Torchpack.
+Use the existing Linux BEVFusion environment with compatible PyTorch, CUDA, MMCV 1.x, MMDetection 2.x, Torchpack, and dataset dependencies.
 
 ```bash
 conda activate bevfusion
 python setup.py develop
+python scripts/check_release.py
 ```
 
-## 📦 Data Preparation
+The image backbone uses ImageNet-pretrained ResNet-34. For offline training, replace its checkpoint URL with a trusted local file.
+
+## Data Preparation
+
+Edit the paths and source-image dimensions at the top of the corresponding YAML.
 
 ### DAIR-V2X-I
 
-Prepare the infrastructure-side images, point clouds, calibration files, annotation info files, and KITTI-format ground-truth labels. Configure the corresponding paths through `dataset_root`, `dataset_kitti_root`, and `ann_file`.
+```text
+data/dair-v2x-i/
+├── dair_12hz_infos_train.pkl
+├── dair_12hz_infos_val.pkl
+├── image/
+├── velodyne/
+└── calib/
+    ├── camera_intrinsic/
+    └── virtuallidar_to_camera/
+
+data/dair-v2x-i-kitti/training/label_2/
+```
+
+Image and point-cloud filenames are read from the info files. Keep the original converted class order; evaluation maps predictions to the DAIR categories.
 
 ### RCooper
 
-Prepare the converted dataset with the following structure:
-
 ```text
-<rcooper_root>/
+data/rcooper/
 ├── rcooper_infos_train.pkl
 ├── rcooper_infos_val.pkl
 └── training/
+    ├── image_2/
     ├── velodyne/
-    ├── calib/
-    └── image_2/
+    └── calib/
 ```
 
-RCooper evaluation uses ground-truth annotations stored in `ann_infos` and the preprocessed vehicle class `object_classes: [car]`.
+Use converted info files with calibration, camera metadata, and ground truth in `ann_infos`. The evaluator expects a premerged `car` class (`vehicle.car` in the source annotation schema). Node fusion is a preprocessing choice, not performed by these configurations.
 
-### Configuration
+For Intersection and Corridor, point the same RCooper configuration to each scenario's own root and info files, and use separate run directories. Do not mix the two scenarios when reporting separate results.
 
-Set `eval_protocol` under `data.train.dataset`, `data.val.dataset`, and `data.test.dataset`:
+The default `test` entry points to the labeled validation split. Replace `test_ann_file` only if a distinct labeled test split is available.
 
-```yaml
-# DAIR-V2X-I
-eval_protocol: dair_kitti
-
-# RCooper
-# eval_protocol: rcooper
-```
-
-Specify the experiment configuration and checkpoint paths:
-
-```bash
-DAIR_CONFIG=/path/to/dair/configs.yaml
-DAIR_CHECKPOINT=/path/to/dair/checkpoint.pth
-
-RCOOPER_CONFIG=/path/to/rcooper/configs.yaml
-RCOOPER_CHECKPOINT=/path/to/rcooper/checkpoint.pth
-```
-
-## 🚀 Training
+## Training
 
 ### DAIR-V2X-I
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 torchpack dist-run -np 1 python scripts/train.py \
-  "$DAIR_CONFIG" \
-  --run-dir runs/oarbev_dair \
-  --eval-interval 1 \
-  --keep-best 3 \
-  --best-metric dair/3d_mAP_moderate_loose \
-  --best-rule greater
+  configs/dair.yaml --run-dir runs/dair
 ```
 
 ### RCooper
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 torchpack dist-run -np 1 python scripts/train.py \
-  "$RCOOPER_CONFIG" \
-  --run-dir runs/oarbev_rcooper \
-  --eval-interval 1 \
-  --keep-best 3 \
-  --best-metric rcooper/AP@0.5 \
-  --best-rule greater
+  configs/rcooper.yaml --run-dir runs/rcooper
 ```
 
-For multi-GPU training, adjust `CUDA_VISIBLE_DEVICES` and `-np` accordingly. Training schedules, batch size, and optimization settings are specified in the configuration.
+The training entry reads the evaluation interval and best-checkpoint metric from the selected configuration. Adjust `data.samples_per_gpu` if GPU memory is insufficient.
 
-## 📈 Evaluation
+By default, validation runs every 5 epochs and retains the best 3 evaluated epoch checkpoints. Other ranked epoch checkpoints are removed; `latest.pth` points to the best retained checkpoint.
+
+## Evaluation
 
 ### DAIR-V2X-I
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 python scripts/test_roadside.py \
-  "$DAIR_CONFIG" "$DAIR_CHECKPOINT" \
-  --protocol dair_kitti \
-  --split val \
-  --dair-score-threshold 0.45 \
-  --workers 2 \
-  --output outputs/dair_val
+  configs/dair.yaml runs/dair/epoch_60.pth \
+  --protocol dair_kitti --split val --precision fp32 \
+  --workers 2 --output outputs/dair_val
 ```
 
-Evaluation reports **KITTI R40 AP** at Easy, Moderate, and Hard difficulty levels.
+Reports KITTI R40 AP for Easy, Moderate, and Hard.
 
-| Protocol | Car IoU | Pedestrian IoU | Cyclist IoU |
-| :--- | :---: | :---: | :---: |
+| Protocol | Vehicle IoU | Pedestrian IoU | Cyclist IoU |
+| --- | --- | --- | --- |
 | Loose | 0.50 | 0.25 | 0.25 |
 | Strict | 0.70 | 0.50 | 0.50 |
 
@@ -123,22 +106,36 @@ Evaluation reports **KITTI R40 AP** at Easy, Moderate, and Hard difficulty level
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 python scripts/test_roadside.py \
-  "$RCOOPER_CONFIG" "$RCOOPER_CHECKPOINT" \
-  --protocol rcooper \
-  --split val \
-  --workers 2 \
-  --output outputs/rcooper_val
+  configs/rcooper.yaml runs/rcooper/epoch_60.pth \
+  --protocol rcooper --split val --precision fp32 \
+  --workers 2 --output outputs/rcooper_val
 ```
 
-```text
-outputs/<experiment>/
-├── resolved_config.yaml
-├── run_protocol.json
-├── results.pkl
-├── metrics.json
-└── data/
+The supplied RCooper evaluator uses rotated **BEV IoU**, not volumetric 3D IoU, at thresholds 0.3/0.5/0.7. It preserves the existing frame-concatenated AP and also reports a globally score-sorted diagnostic. Scores below 0.20 are filtered and at most 100 detections are retained per frame.
+
+Replace `epoch_60.pth` with an existing retained checkpoint; top-K checkpoint retention may remove the last epoch. Always use a new output directory.
+
+## Validation
+
+```bash
+# Configuration consistency and Python syntax
+python scripts/check_release.py
+
+# Synthetic decoder forward/backward and core write-back checks
+python scripts/check_release.py --smoke-decoder
+
+# Full model construction in the installed BEVFusion environment
+python scripts/check_release.py --build-model
+
+# Real dataset paths and protocol preflight; no checkpoint required
+python scripts/test_roadside.py configs/dair.yaml \
+  --protocol dair_kitti --split val --check-only --output outputs/check_dair
+python scripts/test_roadside.py configs/rcooper.yaml \
+  --protocol rcooper --split val --check-only --output outputs/check_rcooper
 ```
 
-## 🙏 Acknowledgements
+No weights or datasets are bundled. Static checks and synthetic decoder tests do not verify real-data AP, latency, or paper reproducibility. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for configuration provenance.
 
-This project builds on **BEVFusion**, **MMDetection3D**, **MMCV**, and **Torchpack**, and uses the **DAIR-V2X** and **RCooper** datasets. We thank the authors and maintainers for their contributions.
+## Acknowledgements
+
+This project builds on BEVFusion, MMDetection3D, MMCV, and Torchpack, and uses the DAIR-V2X and RCooper datasets.

@@ -24,6 +24,10 @@ import copy
 import os
 import random
 import time
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 import torch
@@ -39,7 +43,6 @@ from mmdet3d.utils import get_root_logger, convert_sync_batchnorm, recursive_eva
 import tinyq
 
 def main():
-    tinyq.set_verbose()
     use_dist = 1
     parser = argparse.ArgumentParser()
     parser.add_argument("config", metavar="FILE", help="config file")
@@ -53,19 +56,19 @@ def main():
     parser.add_argument(
         "--eval-interval",
         type=int,
-        default=5,
+        default=None,
         help="Run validation and save a candidate checkpoint every N epochs.",
     )
     parser.add_argument(
         "--keep-best",
         type=int,
-        default=3,
+        default=None,
         help="Retain only the best K evaluated epoch checkpoints.",
     )
     parser.add_argument(
         "--best-metric",
         type=str,
-        default="dair/3d_mAP_moderate",
+        default=None,
         help="Numeric validation metric used to rank checkpoints.",
     )
     parser.add_argument(
@@ -76,15 +79,28 @@ def main():
         help="Whether a greater or smaller metric is better.",
     )
     args, opts = parser.parse_known_args()
-    if args.eval_interval < 1:
+    if args.eval_interval is not None and args.eval_interval < 1:
         parser.error("--eval-interval must be positive")
-    if args.keep_best < 1:
+    if args.keep_best is not None and args.keep_best < 1:
         parser.error("--keep-best must be positive")
     print(args)
-    configs.load(args.config, recursive=True)
+    configs.load(args.config, recursive=False)
     configs.update(opts)
 
     cfg = Config(recursive_eval(configs), filename=args.config)
+    checkpoint_policy = cfg.get("topk_checkpoint_config", {})
+    args.eval_interval = (
+        args.eval_interval if args.eval_interval is not None
+        else int(cfg.get("evaluation", {}).get("interval", 5))
+    )
+    args.keep_best = (
+        args.keep_best if args.keep_best is not None
+        else int(checkpoint_policy.get("top_k", 3))
+    )
+    if args.best_metric is None:
+        args.best_metric = checkpoint_policy.get("metric")
+        if not args.best_metric:
+            parser.error("Set topk_checkpoint_config.metric or --best-metric")
 
     # YAML represents a two-value target_ratio as a list, whereas MMCV 1.x
     # CyclicLrUpdaterHook accepts only a float or tuple.
@@ -182,6 +198,7 @@ def main():
         model = convert_sync_batchnorm(model, exclude=cfg["sync_bn"]["exclude"])
         
     if args.mode == 'sparsity':
+        tinyq.set_verbose()
         print('use sparsity mode')
         tinyq.replace_sparsity_modules(model)
         

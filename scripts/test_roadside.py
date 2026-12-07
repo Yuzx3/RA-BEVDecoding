@@ -61,6 +61,22 @@ def preflight(dataset, protocol):
         for path in paths:
             if not path.is_file():
                 raise FileNotFoundError("Frame {}: {}".format(tokens[index], path))
+        if index == 0:
+            from PIL import Image
+            expected_size = (
+                int(dataset.ida_aug_conf["W"]), int(dataset.ida_aug_conf["H"])
+            )
+            for cam in cams:
+                image_path = root / info["cam_infos"][cam]["filename"]
+                with Image.open(image_path) as image:
+                    if image.size != expected_size:
+                        raise ValueError(
+                            "Source image {} has width/height {}, config expects {}. "
+                            "Update source_image_width/source_image_height; do not "
+                            "confuse source dimensions with final_dim.".format(
+                                image_path, image.size, expected_size
+                            )
+                        )
     return {"frames": len(tokens), "first_token": tokens[0],
             "last_token": tokens[-1], "classes": list(dataset.classes), "cameras": cams}
 
@@ -88,7 +104,7 @@ def main():
     from mmdet3d.datasets.v2x_dataset import collate_fn
     from mmdet.apis import set_random_seed
 
-    configs.load(args.config, recursive=True)
+    configs.load(args.config, recursive=False)
     cfg = Config(recursive_eval(configs), filename=args.config)
     node = cfg.data[args.split]
     if node.get("type") != "V2XDataset" or "dataset" not in node:
