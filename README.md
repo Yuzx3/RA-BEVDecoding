@@ -1,75 +1,80 @@
-Region-Adaptive BEV Decoding for Roadside Multimodal 3D Object Detection
+# Region-Adaptive BEV Decoding for Roadside Multimodal 3D Object Detection
 
-This repository supports training and evaluation on DAIR-V2X-I and RCooper.
-🔭 Overview
+This repository supports training and evaluation on **DAIR-V2X-I** and **RCooper**.
 
-This work multimodal observation-guided regional priority modeling with global–local BEV decoding. A lightweight global branch maintains full-scene representations, while a local branch refines selected regions with neighboring context and writes the core features back to the unified BEV representation.
+## 🔭 Overview
 
-🧩 Method
+This work combines **multimodal observation-guided regional priority modeling** with **global–local BEV decoding**. A lightweight global branch maintains full-scene representations, while a local branch refines selected regions with neighboring context and writes the core features back to the unified BEV representation.
 
-Component	Implementation
-Detector	mmdet3d/models/fusion_models/bevfusion.py
-Regional priority and global–local decoding	mmdet3d/models/fusion_models/adaptive_bev.py
-Regional supervision	mmdet3d/models/fusion_models/roadside_utility_targets.py
-Camera observation encoding	mmdet3d/models/vtransforms/lss.py
-Observation statistics	mmdet3d/models/roadside_uncertainty.py
-Detection head	mmdet3d/models/heads/bbox/centerpoint.py
+## 🧩 Method
 
+| Component | Implementation |
+| :--- | :--- |
+| Detector | `mmdet3d/models/fusion_models/bevfusion.py` |
+| Regional priority and global–local decoding | `mmdet3d/models/fusion_models/adaptive_bev.py` |
+| Regional supervision | `mmdet3d/models/fusion_models/roadside_utility_targets.py` |
+| Camera observation encoding | `mmdet3d/models/vtransforms/lss.py` |
+| Observation statistics | `mmdet3d/models/roadside_uncertainty.py` |
+| Detection head | `mmdet3d/models/heads/bbox/centerpoint.py` |
 
-🛠️ Installation
+## 🛠️ Installation
 
 Use a compatible BEVFusion environment with PyTorch, CUDA, MMCV, MMDetection, and Torchpack.
 
+```bash
 conda activate bevfusion
-
 python setup.py develop
+```
 
-📦 Data Preparation
+## 📦 Data Preparation
 
-DAIR-V2X-I
-Prepare the infrastructure-side images, point clouds, calibration files, annotation info files, and KITTI-format ground-truth labels. Configure the corresponding paths through dataset_root, dataset_kitti_root, and ann_file.
-RCooper
+### DAIR-V2X-I
+
+Prepare the infrastructure-side images, point clouds, calibration files, annotation info files, and KITTI-format ground-truth labels. Configure the corresponding paths through `dataset_root`, `dataset_kitti_root`, and `ann_file`.
+
+### RCooper
+
 Prepare the converted dataset with the following structure:
 
+```text
 <rcooper_root>/
-
 ├── rcooper_infos_train.pkl
-
 ├── rcooper_infos_val.pkl
-
 └── training/
-
     ├── velodyne/
-    
     ├── calib/
-    
     └── image_2/
-    
-RCooper evaluation uses ground-truth annotations stored in ann_infos and the preprocessed vehicle class object_classes: [car].
-Configuration
-Set eval_protocol under data.train.dataset, data.val.dataset, and data.test.dataset:
+```
 
+RCooper evaluation uses ground-truth annotations stored in `ann_infos` and the preprocessed vehicle class `object_classes: [car]`.
+
+### Configuration
+
+Set `eval_protocol` under `data.train.dataset`, `data.val.dataset`, and `data.test.dataset`:
+
+```yaml
 # DAIR-V2X-I
-
 eval_protocol: dair_kitti
 
 # RCooper
-
 # eval_protocol: rcooper
+```
 
 Specify the experiment configuration and checkpoint paths:
-DAIR_CONFIG=/path/to/dair/configs.yaml
 
+```bash
+DAIR_CONFIG=/path/to/dair/configs.yaml
 DAIR_CHECKPOINT=/path/to/dair/checkpoint.pth
 
 RCOOPER_CONFIG=/path/to/rcooper/configs.yaml
-
 RCOOPER_CHECKPOINT=/path/to/rcooper/checkpoint.pth
+```
 
-🚀 Training
+## 🚀 Training
 
-DAIR-V2X-I
+### DAIR-V2X-I
 
+```bash
 CUDA_VISIBLE_DEVICES=0 torchpack dist-run -np 1 python scripts/train.py \
   "$DAIR_CONFIG" \
   --run-dir runs/oarbev_dair \
@@ -77,9 +82,11 @@ CUDA_VISIBLE_DEVICES=0 torchpack dist-run -np 1 python scripts/train.py \
   --keep-best 3 \
   --best-metric dair/3d_mAP_moderate_loose \
   --best-rule greater
-  
-RCooper
+```
 
+### RCooper
+
+```bash
 CUDA_VISIBLE_DEVICES=0 torchpack dist-run -np 1 python scripts/train.py \
   "$RCOOPER_CONFIG" \
   --run-dir runs/oarbev_rcooper \
@@ -87,10 +94,15 @@ CUDA_VISIBLE_DEVICES=0 torchpack dist-run -np 1 python scripts/train.py \
   --keep-best 3 \
   --best-metric rcooper/AP@0.5 \
   --best-rule greater
-  
-For multi-GPU training, adjust CUDA_VISIBLE_DEVICES and -np accordingly. Training schedules, batch size, and optimization settings are specified in the configuration.
-📈 Evaluation
-DAIR-V2X-I
+```
+
+For multi-GPU training, adjust `CUDA_VISIBLE_DEVICES` and `-np` accordingly. Training schedules, batch size, and optimization settings are specified in the configuration.
+
+## 📈 Evaluation
+
+### DAIR-V2X-I
+
+```bash
 CUDA_VISIBLE_DEVICES=0 python scripts/test_roadside.py \
   "$DAIR_CONFIG" "$DAIR_CHECKPOINT" \
   --protocol dair_kitti \
@@ -98,32 +110,35 @@ CUDA_VISIBLE_DEVICES=0 python scripts/test_roadside.py \
   --dair-score-threshold 0.45 \
   --workers 2 \
   --output outputs/dair_val
-Evaluation reports KITTI R40 AP at Easy, Moderate, and Hard difficulty levels.
-Protocol	Car IoU	Pedestrian IoU	Cyclist IoU
-Loose	0.50	0.25	0.25
-Strict	0.70	0.50	0.50
+```
 
-RCooper
+Evaluation reports **KITTI R40 AP** at Easy, Moderate, and Hard difficulty levels.
+
+| Protocol | Car IoU | Pedestrian IoU | Cyclist IoU |
+| :--- | :---: | :---: | :---: |
+| Loose | 0.50 | 0.25 | 0.25 |
+| Strict | 0.70 | 0.50 | 0.50 |
+
+### RCooper
+
+```bash
 CUDA_VISIBLE_DEVICES=0 python scripts/test_roadside.py \
   "$RCOOPER_CONFIG" "$RCOOPER_CHECKPOINT" \
   --protocol rcooper \
   --split val \
   --workers 2 \
   --output outputs/rcooper_val
-  
+```
+
+```text
 outputs/<experiment>/
-
 ├── resolved_config.yaml
-
 ├── run_protocol.json
-
 ├── results.pkl
-
 ├── metrics.json
-
 └── data/
+```
 
+## 🙏 Acknowledgements
 
-🙏 Acknowledgements
-
-This project builds on BEVFusion, MMDetection3D, MMCV, and Torchpack, and uses the DAIR-V2X and RCooper datasets. We thank the authors and maintainers for their contributions.
+This project builds on **BEVFusion**, **MMDetection3D**, **MMCV**, and **Torchpack**, and uses the **DAIR-V2X** and **RCooper** datasets. We thank the authors and maintainers for their contributions.
