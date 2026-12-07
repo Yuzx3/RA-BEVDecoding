@@ -15,7 +15,7 @@ Both configurations enable observation encoding, regional supervision, Halo cont
 
 ## Installation
 
-Use the existing Linux BEVFusion environment with compatible PyTorch, CUDA, MMCV 1.x, MMDetection 2.x, Torchpack, and dataset dependencies.
+Use the existing Linux environment with compatible PyTorch, CUDA, MMCV 1.x, MMDetection 2.x, Torchpack, and dataset dependencies.
 
 ```bash
 conda activate RA-bev
